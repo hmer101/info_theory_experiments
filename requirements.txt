@@ -1,0 +1,6 @@
+numpy
+scipy
+matplotlib
+
+# Used by the time-dependent advection–diffusion example.
+numba

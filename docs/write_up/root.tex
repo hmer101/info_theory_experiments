@@ -1,0 +1,206 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,graphicx,booktabs,caption}
+\usepackage[margin=2cm]{geometry}
+\usepackage[numbers]{natbib}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+\captionsetup{font=small}
+\newcommand{\panel}[2]{\includegraphics[width=#1\linewidth]{#2}}
+\title{6.7960 Multi-Project (HW5 Part B)\\Information-Theoretic Survey Planning for Environmental 
+Modeling}
+\author{Harvey Merton}
+\date{}
+\begin{document}
+\maketitle
+
+
+Code: \url{https://github.com/hmer101/info_theory_experiments}
+
+\section{Human-Written Summary}
+[This section is entirely human-generated and provides a qualitative overview of the project. 
+The remaining sections of the report were bullet-pointed by a human, then written by AI. They provide a more detailed
+and quantitative discussion.]
+
+\subsection{Problem}
+Reconstructing a scalar distribution over 3D space is a common problem in environmental modeling. One example, seen in Figure~\ref{fig:river}, is
+is trying to build a model of an underwater plume.
+
+\begin{figure}[h]\centering
+\panel{.48}{charles_experiment.png}\hfill\panel{.48}{ground_truth_fields_2x2.png}
+\caption{Left, two autonomous surface vehicles sample a rhodamine release in the Charles River. Right, four synthetic test plumes. Overlapping peaks produce different surface footprints and vertical profiles.}\label{fig:river}
+\end{figure}
+
+Real-world 3D scalar distributions can be reconstructed in real time using a combination of physics models and measurements, fused together with data assimilation methods
+(e.g. an ensemble Kalman filter). This process usually utilizes an ad-hoc combination of the sensors available to the research team building the model. This ad-hoc process can lead to excessive
+engineering effort (in the case where a particular sensor could be omitted), or wasted experimental time attempting to measure a field with too sparse or uninformative measurements.
+
+This mini-project focuses on the question \emph{is it possible to predict how usful a particular sensor will be in reconstructing a static underwater plume}?
+It draws inspiration from the information theory ideas introduced in class. The long-term vision of this work would be to enable automated fleet design for environmental modeling:
+given a particular cost, time, and energy budget, what combination of sensors, vehicles, and motion planning strategies should we use to autonomously build a model of a complex spatiotemporal process.
+
+\subsection{Approach}
+This project uses expected information gain (EIG) to predict how informative a particular sensor will be in reconstructing
+a static 3D underwater plume model. Three simulated sensors are ranked over a variety of simulated ground truth plumes: 
+an aerial camera, surface point measurements, and depth measurements. Each sensor provides a different resolution of measurements
+at different locations in the plume. For example, as seen in Figure~\ref{fig:single}, the depth measurements have a lower horizontal 
+resolution than the surface measurements, but they can take deeper measurements. A Gaussian prcoess (GP) is then fitted to the measurements taken
+by each sensor, and the joint log predictive density (LPD) of this fitted model is calculated relative to the ground truth to determine the 
+real value of those sensors' measurements. The EIG is compared to the LPD to determine how well each sensor helps reconstruct the ground truth.
+Mean posterior variance (MPV) is also used in an attempt to predice mean squared error (MSE) as a baseline to compare this information theory
+metric with.
+
+\begin{figure}[h]\centering
+\panel{.67}{sensor_readings.png}\\[-2pt]
+\panel{.78}{sensor_fits_ensemble_hyperparameters_1x3.png}
+\caption{Top, simulated observations of the example plume. Bottom, posterior means from the surface boat, winch and camera individually using ensemble-fitted hyperparameters.}\label{fig:single}
+\end{figure}
+
+
+\subsection{Results, Challenges, and Future Work}
+It was unsuprisingly found that a better prior prediction of the field (perhaps through priors on the GP hyperparameters that govern
+our reconstruction of the field), enabled a better prediction of the usefulness of each sensor. Of course, the usefulness
+of each sensor was also determined by the underlying ground truth field that is tested on. It would be useful to investigate
+the limits of our predictive ability: how strong does our prior knowledge of the field need to be for us to make an informed
+decision on a sensor's effectiveness, and what are the limiting characteristics of the underlying field that define this? Also, how can we 
+gather this prior knowledge in our particular problem: is a pre-survey enough or do a range of surveys of similar fields need to be available
+for training on. If it is not possible to get apriori, the pre-survey might still be useful for `online robot deployment' where different members 
+of a robot team are deployed at different times. These problems proved too challenging to answer in the scope of this project, so a simple family 
+of Gaussian fields was used as the ground truth, with an ensemble of 480 similar fields available to train GP hyperparameters on.
+
+Given strong prior knowlege of the GP hyperparameters, it was found that both EIG and MPV were useful predictors of sensor value (see Figure~\ref{fig:forecast}). 
+Further, the relative information provided by the different sensors was often enough to allow sensors to be `selected' in the order that 
+correctly maximized information extraction (Figure~\ref{fig:regret}). In many cases however, the rankings of actual sensor value was close enough that one 
+of a few sensors provided similar information about the underlying field. It would be interesting to define the characteristics of these cases.
+
+As a final note, this project helped the author understand the following: MSE is the correct metric to measure the accuracy of the mean prediction of the spatial field, while log predictive density 
+is the correct metric to measure the belief fit (mean and standard deviation included). While the accuracy of the mean prediction is what we care about when evaluating the
+quality of the final model, the belief fit may be more helpful for selecting informative sampling locations as we often need to balance reducing uncertainty
+and performing a higher density of samples around areas of interest (e.g. high gradients).
+
+\clearpage
+\section{AI-Assisted Write-Up}
+\subsection{Problem}
+When dye is released into a river, it spreads through the water and forms a plume. To reconstruct that plume at a particular time, we want to estimate the dye concentration at each horizontal position and depth, including places where no instrument took a reading. That three-dimensional concentration field is the map we seek. Two plumes with similar surface footprints can have very different concentrations near the riverbed.
+
+The Charles River experiment in Fig.~\ref{fig:river} illustrates the survey design problem. One boat carries a fluorometer, an instrument that estimates dye concentration from fluorescence, and can cover the surface quickly. A second boat lowers a fluorometer on a winch to measure how concentration changes with depth at fewer sites. A drone camera can image much of the plume at once, but light reaching the camera can come from dye at several depths. Environmental modeling teams often combine whichever instruments are available. Deploying all three takes engineering effort and field time, while omitting one may leave an important part of the plume poorly observed.
+
+Can we predict, before deploying the next instrument, how much its measurements will improve the reconstruction given what we already know? This static experiment is a step toward choosing fleets and survey plans under time, cost and energy constraints for plumes that evolve over time.
+
+\subsection{Approach}
+We isolate sensor selection by freezing the plume at its initial time and fixing the survey layouts (see Section~\ref{sect:measurements}). For each candidate survey we predict its benefit, reveal its noisy readings, reconstruct the plume and score the reconstruction against the known truth. All candidates are scored at the same $8\times8\times5$ target locations. This holds the reconstruction task fixed as sensors are added.
+
+\paragraph{Ground truth.} Each simulated field occupies a $50\times50\times5$\,m  (see Figure~\ref{fig:river}). We add two to four Gaussian peaks to a uniform background drawn between 0.02 and 0.07 concentration units. Peak amplitudes range from 1.5 to 4, horizontal widths from 4.5 to 7.5\,m, and vertical widths from 0.75 to 1.4\,m. Peak centers vary horizontally and lie 1 to 3.75\,m below the surface. We compare surveys on 48 independent test fields, each observed with three noise realizations. The river photograph motivates the experiment; the quantitative results use simulated data.
+%\clearpage
+\subsubsection{A Gaussian process for the concentration field}
+
+\paragraph{Gaussian processes}\label{sect:architecture_gps}
+Gaussian processes are used as a simple surrogate model in this project, as they provide an estimate of a scalar field and an uncertainty associated with that estimate. They are appropriate in this setting because the underlying plume is smooth and the simulated measurements have Gaussian noise. A GP can also be updated online as new information is gathered. As the focus of this project is on sensor selection using methods from information theory, the GP provides a straightforward model for comparing surveys.
+
+A Gaussian process (GP) is a collection of random variables, any finite subset of which has a joint Gaussian distribution~\cite{rasmussen_gaussian_2008}. It is completely characterized by its mean function $m(\mathbf x)$ and covariance function $k(\mathbf x,\mathbf x')$. In this work, each input $\mathbf x=(x,y,z)$ gives a location in metres, where $x$ and $y$ are horizontal coordinates and $z$ is elevation relative to the water surface. The primed coordinates $\mathbf x'=(x',y',z')$ describe a second location. We model the unknown dye concentration $f(\mathbf x)$ as
+\[
+ f(\mathbf x)\sim\mathrm{GP}\!\left(m(\mathbf x),k(\mathbf x,\mathbf x')\right).
+\]
+We take the prior mean to be zero and assume independent Gaussian measurement noise.
+
+Let $\mathcal D$ be the full spatial domain, the $50\times50\times5$\,m volume of water in which we model dye concentration. The $n=320$ test locations form the set $T\subseteq\mathcal D$, and the measurement locations form the set $V\subseteq\mathcal D$. Let $\mathbf X_T$ and $\mathbf X_V$ be the matrices whose rows are the coordinates of the locations in $T$ and $V$, respectively. Write $K_{TV}=k(\mathbf X_T,\mathbf X_V)$ for the covariance matrix with rows indexed by $T$ and columns by $V$. The same convention defines $K_{TT}$, $K_{VV}$ and $K_{VT}$.
+
+For point measurements, let $\mathbf y$ be the vector of readings at $V$, with common noise variance $\sigma_n^2$. With the zero-mean prior, the posterior mean $\mu$ and covariance $\Sigma$ on $T$ are
+\[
+ \mu=K_{TV}(K_{VV}+\sigma_n^2\mathbf I)^{-1}\mathbf y,\qquad
+ \Sigma=K_{TT}-K_{TV}(K_{VV}+\sigma_n^2\mathbf I)^{-1}K_{VT},
+\]
+where $\mathbf I$ is the identity matrix and the superscript $-1$ denotes matrix inverse. The posterior mean estimates concentration on $T$, and the diagonal of $\Sigma$ gives the pointwise variances.
+
+To represent different spatial scales horizontally and vertically, we use the squared-exponential kernel
+\[
+ k(\mathbf x,\mathbf x')=\sigma_f^2\exp\left[-\frac{(x-x')^2+(y-y')^2}{2\ell_h^2}
+ -\frac{(z-z')^2}{2\ell_v^2}\right].
+\]
+Here $\sigma_f^2$ sets the signal variance, and $\ell_h$ and $\ell_v$ are the horizontal and vertical length scales in metres. These scales control how far a reading influences the estimate. For example, a larger $\ell_v$ makes a surface reading informative farther down the water column.
+
+\paragraph{Fitting GP hyperparameters}
+Here $\sigma_f$ is the signal standard deviation (SD). We compare two ways to specify the signal SD and correlation lengths. The ``ensemble approach'' fits a shared set by maximizing the pooled Gaussian marginal likelihood on sampled locations from a separate 400-field simulator library. The ``initial-survey approach'' fits the parameters to 128 noisy, space-filling Halton samples ($d_0$) in the current field and conditions the GP on those samples. Only the $d_0$ experiment has initial readings of the test plume. Within each experiment we fix the fitted parameters before comparing candidate surveys.
+
+\subsubsection{Taking measurements and fitting the GP}\label{sect:measurements}
+The surface boat takes point readings on a 3\,m lattice at 0.5\,m depth. The winch samples stations spaced 15\,m apart at intervals of 0.5\,m down each profile. Both probes have independent Gaussian noise with SD 0.1 concentration units. The simulated camera samples brightness on a 2.5\,m lattice. Each reading integrates concentration down its water column with an exponential weight that halves every 2\,m and adds Gaussian noise of SD 0.2 in brightness units. Combining these instruments poses a practical challenge because one camera pixel can receive light from several depths. Modeling brightness as a weighted column integral lets the camera constrain the same 3D field as the probes while retaining uncertainty about the depth of the dye. An uncalibrated binary outline would require a different likelihood.
+
+% \begin{figure}[h]\centering
+% \panel{.67}{sensor_readings.png}\\[-2pt]
+% \panel{.78}{sensor_fits_ensemble_hyperparameters_1x3.png}
+% \caption{Top, simulated observations of the example plume. Bottom, posterior means from the surface boat, winch and camera individually using ensemble-fitted hyperparameters. A bright pixel constrains a column integral and admits several vertical profiles.}\label{fig:single}
+% \end{figure}
+%\clearpage
+\subsubsection{Forecasting and scoring survey benefits}\label{sect:forecast_score}
+We use the same test coordinates $\mathbf X_T$ and write $\mathbf X_V$ for the coordinates of the measurement locations $V$ of a candidate survey. For the camera, $V$ includes the depths that contribute to each reading. The vectors $f_T$ and $f_V$ contain the unknown concentrations at those sets. Given the survey history, their means are $m_T$ and $m_V$, and the covariance blocks $K_{TT}$, $K_{VV}$, $K_{TV}$ and $K_{VT}$ describe uncertainty before the candidate survey.
+
+Write $\mathbf y$ for the vector of new readings. The model is $\mathbf y=Hf_V+\epsilon$, where each row of $H$ selects a probe location or weights several depths for a camera reading. The noise vector $\epsilon$ has a zero-mean Gaussian distribution with covariance matrix $R$. The gain matrix $G$ converts the difference between observed and predicted readings into a correction to the map. The updated target mean $\mu$ and covariance $\Sigma$ are
+\[
+ G=K_{TV}H^\top(HK_{VV}H^\top+R)^{-1},\qquad
+ \mu=m_T+G(\mathbf y-Hm_V),\qquad \Sigma=K_{TT}-GHK_{VT}.
+\]
+Figure~\ref{fig:combined} shows the resulting all-sensor posterior mean. In Table~\ref{tab:metric}, $f^{\rm true}(\mathbf x)$ is the simulated concentration at target $\mathbf x$, $f_T^{\mathrm{true}}$ collects these values over $T$, and $e=f_T^{\mathrm{true}}-\mu$. The density $p$ and differential entropy $h$ refer to the GP belief given all readings already available. We write $Y$ for the candidate survey's random readings and $\mathbf y$ for their observed values.
+
+\begin{table}[h]\centering\small
+\caption{Metrics on a common target. All logarithms are natural.}\label{tab:metric}
+\begin{tabular}{@{}lll@{}}\toprule
+Metric & Definition & Gaussian expression\\\midrule
+Mean squared error (MSE) & $\frac1n\sum_{\mathbf x\in T}(\mathbb E[f(\mathbf x)\mid\mathbf y]-f^{\rm true}(\mathbf x))^2$ & $e^\top e/n$\\
+Mean posterior variance (MPV) & $\frac1n\sum_{\mathbf x\in T}\operatorname{Var}(f(\mathbf x)\mid\mathbf y)$ & $\operatorname{tr}(\Sigma)/n$\\
+Joint log predictive density (LPD) & $\log p(f_T=f_T^{\mathrm{true}}\mid y)$ & $-\tfrac12[e^\top\Sigma^{-1}e+\log|\Sigma|+n\log(2\pi)]$\\
+Expected information gain (EIG) & $I(f_T;Y)=h(f_T)-h(f_T\mid Y)$ & $\tfrac12[\log|K_{TT}|-\log|\Sigma|]$\\\bottomrule
+\end{tabular}
+\end{table}
+
+We first ask which of the three sensors to deploy on its own. Once that sensor has been used, we ask which of the remaining two adds the most to its measurements. A sensor that ranks third on its own can be the best second purchase if it measures a feature the first sensor missed. We also compare all three possible pairs from a common baseline to assess the choice when two sensors can be purchased together. Table~\ref{tab:metric} gives two criteria for these decisions. For pointwise map accuracy, choose the survey with the lowest forecast MPV. Under the GP model, MPV predicts the MSE of the posterior mean. The drop in MPV from the current fit therefore predicts how much the survey will reduce MSE.
+
+To improve the GP belief about the plume, we score the full posterior distribution. Its mean describes the estimated concentration, and its covariance describes uncertainty at each location and how errors at different locations vary together. The survey with the highest EIG maximizes the expected improvement in this joint log score under the model. This is the mutual information between the proposed readings and the concentrations on $T$, conditional on what we have measured so far. For example, after a surface survey, the winch can still resolve vertical variation left uncertain by shallow readings. EIG predicts the average gain in joint LPD, which we evaluate by scoring the true plume before and after the survey. With fixed GP hyperparameters and linear Gaussian sensors, both MPV and EIG can be forecast before the new readings arrive.
+\begin{figure}[h]\centering
+\panel{.74}{truth_vs_gp_all_sensors.png}
+\caption{Example test field and combined GP posterior mean using all three surveys and ensemble-fitted hyperparameters. Scoring uses the fixed target lattice $T$ regardless of the display resolution.}\label{fig:combined}
+\end{figure}
+\clearpage
+\subsection{Results and challenges}
+Figure~\ref{fig:forecast} compares forecast reductions in MPV with realized reductions in MSE, and forecast EIG with realized gains in joint LPD. The points average three noise repeats within each of 48 fields and then average across fields. The confidence intervals come from resampling whole fields.
+
+The forecasts were more successful at identifying a useful sensor than at predicting the size of its benefit. In the ensemble experiment, MPV correctly ranked the winch first, the camera second and the surface boat third for mean MSE reduction. Yet it predicted reductions of 0.195 for the winch and 0.163 for the camera, compared with realized reductions of 0.465 and 0.434 in squared concentration units. Both surveys improved the mean map by more than twice the forecast amount. Predicting the error \emph{remaining} is a different question. For individual sensors, the median ratio of realized MSE to forecast MPV was 1.033 in both experiments. A good estimate of the final error can still give a poor estimate of improvement if the starting error is misestimated.
+
+EIG correctly identified the camera as giving the largest average LPD gain among individual sensors in both experiments. In the ensemble experiment it forecast 95.7 nats for the camera and 86.6 for the surface boat. The realized gains were 109.0 and 77.2 nats, respectively. The camera's advantage was therefore larger than forecast. These averages support using EIG to prioritize a survey for belief accuracy, while leaving considerable uncertainty about how much any particular deployment will help.
+
+\begin{figure}[h]\centering
+\includegraphics[height=.35\textheight]{forecast_vs_realized_whole_grid.pdf}
+\caption{Whole-target forecasts versus outcomes. The diagonal indicates equality. Rows distinguish ensemble hyperparameters and fitting on the initial survey.}\label{fig:forecast}
+\end{figure}
+\begin{figure}[h]\centering
+\panel{.46}{survey_comparison_ensemble_hyperparameters.pdf}\hfill\panel{.46}{survey_comparison_d0_fit.pdf}
+\caption{Survey comparison with ensemble hyperparameters (left) and $d_0$ fitting (right). Columns show forecast MPV and realized MSE in concentration squared, then EIG and realized joint LPD in nats. Within a row the candidates share a baseline. Grid is a dense reference survey.}\label{fig:bars}
+\end{figure}
+\clearpage
+\subsubsection{Selecting the most informative sensors}
+We use the forecasts to choose the order in which sensors should be purchased or deployed to build the best model under each objective. At each step we hold the sensors already chosen fixed and evaluate the available additions (Fig.~\ref{fig:bars}). Let $\mathcal A$ be those alternatives and $c$ the forecast's choice. For each $a\in\mathcal A$, let $M_a$ and $L_a$ denote the realized MSE and joint LPD after adding $a$. The loss from choosing $c$ is its regret. The two raw regrets and their normalized forms are
+\[
+\begin{aligned}
+r_M &= M_c-\min_{a\in\mathcal A}M_a, &
+r_M^{\rm norm} &= \frac{r_M}{\max_{a\in\mathcal A}M_a-\min_{a\in\mathcal A}M_a},\\
+r_L &= \max_{a\in\mathcal A}L_a-L_c, &
+r_L^{\rm norm} &= \frac{r_L}{\max_{a\in\mathcal A}L_a-\min_{a\in\mathcal A}L_a}.
+\end{aligned}
+\]
+When the spread is positive, normalized regret runs from zero for the best available choice to one for the worst. Figure~\ref{fig:regret} also reports raw regret so a close contest can be distinguished from a costly mistake. When only one sensor remains, the choice incurs zero regret.
+
+\begin{figure}[h]\centering
+\panel{.49}{survey_regret_ensemble_hyperparameters.pdf}\hfill\panel{.49}{survey_regret_d0_fit.pdf}
+\caption{Sequential selection regret under the ensemble prior (left) and the $d_0$ fit (right). Each panel compares choosing by minimum MPV for MSE and maximum EIG for joint LPD.}\label{fig:regret}
+\end{figure}
+
+When choosing the first sensor, selecting by MPV gave mean normalized MSE regret of 0.122 with ensemble hyperparameters and 0.066 with $d_0$, compared with 0.420 and 0.422 for random choice. Selecting by EIG gave mean normalized LPD regret of 0.022 and 0.025, compared with 0.524 and 0.535 for random choice. The distinction matters for two-sensor combinations. With ensemble hyperparameters, selecting a pair by EIG gave MSE regret of 0.536, while selecting by MPV gave 0.063. The best choice depends on whether the objective is a pointwise concentration map or a joint probabilistic prediction.
+
+\subsection{Conclusions and future work}
+A better prior estimate of the field and its GP hyperparameters should help us select sensors. An open question is how accurate that prior needs to be and in which settings it can be obtained before a survey. When little prior information is available, a staged deployment could use measurements from the first robot to decide which member of the team to deploy next.
+
+MSE measures the accuracy of the mean concentration map, while joint LPD assesses the belief as a whole, including its mean and covariance. Mean-map accuracy is the immediate objective for the final reconstruction. Belief accuracy may matter more when choosing future sampling locations, where the planner must balance reducing uncertainty across the domain with sampling more densely in areas of interest, such as steep concentration gradients.
+
+Whether it is more effective to learn hyperparameters from an ensemble of plausible fields or from an initial survey of the actual plume may depend on how difficult the field is to reconstruct. Comparing the approaches across plumes with different feature sizes and depths would test that dependence.
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+\end{document}
